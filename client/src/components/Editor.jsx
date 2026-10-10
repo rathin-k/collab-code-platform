@@ -93,6 +93,28 @@ function CodeEditor({ code, setCode, roomId, socket }) {
     }
   };
 
+  const applyRemoteCode = (incomingCode) => {
+  const editor = editorRef.current;
+  const model = editor?.getModel();
+
+  if (!editor || !model || incomingCode === model.getValue()) {
+    return;
+  }
+
+  const position = editor.getPosition();
+  const selection = editor.getSelection();
+
+  model.setValue(incomingCode);
+
+  if (position) {
+    editor.setPosition(position);
+  }
+
+  if (selection) {
+    editor.setSelection(selection);
+  }
+};
+
   // Synchronize local code changes
   const handleEditorChange = (value) => {
   const updatedCode = value ?? "";
@@ -132,6 +154,20 @@ function CodeEditor({ code, setCode, roomId, socket }) {
     // Send future cursor and selection changes
     const cursorDisposable =
       editor.onDidChangeCursorPosition(sendCursorPosition);
+    
+    const contentDisposable = editor.onDidChangeModelContent(() => {
+  console.log(
+    "CONTENT CHANGED — cursor:",
+    editor.getPosition()
+  );
+
+  setTimeout(() => {
+    console.log(
+      "CURSOR AFTER UPDATE:",
+      editor.getPosition()
+    );
+  }, 100);
+});
 
     const selectionDisposable =
       editor.onDidChangeCursorSelection(sendCursorPosition);
@@ -139,6 +175,7 @@ function CodeEditor({ code, setCode, roomId, socket }) {
     editorRef.current.cursorDisposables = [
       cursorDisposable,
       selectionDisposable,
+      contentDisposable,
     ];
   };
 
@@ -193,6 +230,11 @@ function CodeEditor({ code, setCode, roomId, socket }) {
       position,
       selection,
     } = data;
+
+    console.log(
+      `Remote cursor — ${name} (${socketId}):`,
+      position
+    );
 
     if (!socketId || !color || !position) return;
 

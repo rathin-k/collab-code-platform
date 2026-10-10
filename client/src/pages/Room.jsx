@@ -27,6 +27,7 @@ function Room() {
     };
 
     const handleReceiveCode = (incomingCode) => {
+      console.log("Received remote code update");
       setCode(incomingCode);
     };
 
