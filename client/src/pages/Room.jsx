@@ -26,15 +26,6 @@ function Room() {
       token,
     };
 
-    const handleReceiveCode = (incomingCode) => {
-      console.log("Received remote code update");
-      setCode(incomingCode);
-    };
-
-    const handleLoadCode = (savedCode) => {
-      setCode(savedCode);
-    };
-
     const handleLoadChat = (chatHistory) => {
       setMessages(chatHistory);
     };
@@ -53,8 +44,6 @@ function Room() {
       socket.emit("join-room", roomId);
     };
 
-    socket.on("receive-code", handleReceiveCode);
-    socket.on("load-code", handleLoadCode);
     socket.on("load-chat", handleLoadChat);
     socket.on("user-list", handleUserList);
     socket.on("receive-message", handleReceiveMessage);
@@ -67,8 +56,6 @@ function Room() {
     }
 
     return () => {
-      socket.off("receive-code", handleReceiveCode);
-      socket.off("load-code", handleLoadCode);
       socket.off("load-chat", handleLoadChat);
       socket.off("user-list", handleUserList);
       socket.off("receive-message", handleReceiveMessage);

@@ -1,3 +1,5 @@
+import * as Y from "yjs";
+import { MonacoBinding } from "y-monaco";
 import { useEffect, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
 import "../styles/Editor.css";
@@ -11,6 +13,8 @@ function CodeEditor({ code, setCode, roomId, socket }) {
   const decorationsRef = useRef(new Map());
   const remoteWidgetsRef = useRef(new Map());
   const isRemoteUpdateRef = useRef(false);
+  const ydocRef = useRef(null);
+  const ytextRef = useRef(null);
 
   // Create or update a remote user's username label
   const createCursorLabel = (
@@ -117,67 +121,119 @@ function CodeEditor({ code, setCode, roomId, socket }) {
 
   // Synchronize local code changes
   const handleEditorChange = (value) => {
-  const updatedCode = value ?? "";
-
-  setCode(updatedCode);
-
-  if (isRemoteUpdateRef.current) {
-    return;
-  }
-
-  socket.emit("code-change", {
-    roomId,
-    code: updatedCode,
-  });
-};
+    setCode(value ?? "");
+  };
 
   // Monaco editor initialization
-  const handleEditorMount = (editor) => {
-    editorRef.current = editor;
+  
+const handleEditorMount = (editor) => {
+  editorRef.current = editor;
 
-    const sendCursorPosition = () => {
-      const position = editor.getPosition();
-      const selection = editor.getSelection();
+  const ydoc = new Y.Doc();
+  const ytext = ydoc.getText("code");
 
-      if (!position) return;
+  ydocRef.current = ydoc;
+  ytextRef.current = ytext;
 
-      socket.emit("cursor-move", {
-        roomId,
-        position,
-        selection,
-      });
-    };
+  let binding = null;
+  let isSynced = false;
 
-    // Send the initial position
-    sendCursorPosition();
+  const createBinding = () => {
+    if (binding || !editor.getModel()) return;
 
-    // Send future cursor and selection changes
-    const cursorDisposable =
-      editor.onDidChangeCursorPosition(sendCursorPosition);
-    
-    const contentDisposable = editor.onDidChangeModelContent(() => {
-  console.log(
-    "CONTENT CHANGED — cursor:",
-    editor.getPosition()
-  );
-
-  setTimeout(() => {
-    console.log(
-      "CURSOR AFTER UPDATE:",
-      editor.getPosition()
+    binding = new MonacoBinding(
+      ytext,
+      editor.getModel(),
+      new Set([editor]),
+      null
     );
-  }, 100);
-});
 
-    const selectionDisposable =
-      editor.onDidChangeCursorSelection(sendCursorPosition);
-
-    editorRef.current.cursorDisposables = [
-      cursorDisposable,
-      selectionDisposable,
-      contentDisposable,
-    ];
+    setCode(ytext.toString());
   };
+
+  const handleYSync = (update) => {
+    Y.applyUpdate(
+      ydoc,
+      new Uint8Array(update),
+      "server-sync"
+    );
+
+    isSynced = true;
+    createBinding();
+    setCode(ytext.toString());
+  };
+
+  const handleYUpdate = (update) => {
+    Y.applyUpdate(
+      ydoc,
+      new Uint8Array(update),
+      "remote"
+    );
+
+    if (isSynced) {
+      setCode(ytext.toString());
+    }
+  };
+
+  const handleDocumentUpdate = (update, origin) => {
+    setCode(ytext.toString());
+
+    if (origin === "remote" || origin === "server-sync") {
+      return;
+    }
+
+    socket.emit("y-update", {
+      roomId,
+      update: Array.from(update),
+    });
+  };
+
+  const sendCursorPosition = () => {
+    const position = editor.getPosition();
+    const selection = editor.getSelection();
+
+    if (!position) return;
+
+    socket.emit("cursor-move", {
+      roomId,
+      position,
+      selection,
+    });
+  };
+
+  const cursorDisposable =
+    editor.onDidChangeCursorPosition(sendCursorPosition);
+
+  const selectionDisposable =
+    editor.onDidChangeCursorSelection(sendCursorPosition);
+
+  ydoc.on("update", handleDocumentUpdate);
+
+  socket.on("y-sync", handleYSync);
+  socket.on("y-update", handleYUpdate);
+
+  // Request the current shared document after listeners are ready.
+  socket.emit("y-sync-request", { roomId });
+
+  editorRef.current.cursorDisposables = [
+    cursorDisposable,
+    selectionDisposable,
+  ];
+
+  editorRef.current.yjsCleanup = () => {
+    socket.off("y-sync", handleYSync);
+    socket.off("y-update", handleYUpdate);
+
+    ydoc.off("update", handleDocumentUpdate);
+
+    binding?.destroy();
+    ydoc.destroy();
+
+    ydocRef.current = null;
+    ytextRef.current = null;
+  };
+};
+
 
   // Run C++ code
   const handleRunCode = async () => {
@@ -356,6 +412,7 @@ createCursorLabel(
 
       remoteWidgetsRef.current.clear();
       decorationsRef.current.clear();
+      editorRef.current.yjsCleanup?.();
       editorRef.current = null;
     };
   }, []);
@@ -385,8 +442,6 @@ createCursorLabel(
           height="100%"
           defaultLanguage="cpp"
           theme="vs-dark"
-          value={code}
-          onChange={handleEditorChange}
           onMount={handleEditorMount}
           options={{
             minimap: {

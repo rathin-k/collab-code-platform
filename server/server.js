@@ -1,3 +1,4 @@
+const Y = require("yjs");
 const Room = require("./models/Room");
 const authRoutes = require("./routes/authRoutes");
 const codeRoutes = require("./routes/codeRoutes");
@@ -23,6 +24,8 @@ const server = http.createServer(app);
 
 app.use("/api/auth", authRoutes);
 app.use("/api", codeRoutes);
+
+const yDocs = new Map();
 
 const io = new Server(server, {
   cors: {
@@ -104,6 +107,25 @@ io.on("connection", (socket) => {
 
       // Join Socket.IO room
       socket.join(roomId);
+      
+      // Initialize or retrieve the shared Yjs document for this room
+      let ydoc = yDocs.get(roomId);
+
+      if (!ydoc) {
+        ydoc = new Y.Doc();
+
+        const ytext = ydoc.getText("code");
+        const initialCode = room.code || "";
+
+        if (initialCode.length > 0) {
+          ytext.insert(0, initialCode);
+        }
+
+        yDocs.set(roomId, ydoc);
+      }
+
+      // Send the current shared document state to this user
+      socket.emit("y-sync", Y.encodeStateAsUpdate(ydoc));
 
       // Remember which room this socket belongs to
       socket.data.roomId = roomId;
@@ -167,6 +189,59 @@ io.on("connection", (socket) => {
       console.error("Join room error:", error);
     }
   });
+
+  
+socket.on("y-update", async ({ roomId, update }) => {
+  try {
+    if (socket.data.roomId !== roomId) {
+      return;
+    }
+
+    const ydoc = yDocs.get(roomId);
+
+    if (!ydoc || !update) {
+      return;
+    }
+
+    const updateBuffer = new Uint8Array(update);
+
+    // Apply the update to the shared Yjs document.
+    Y.applyUpdate(ydoc, updateBuffer);
+
+    // Broadcast the update to other users.
+    socket.to(roomId).emit("y-update", Array.from(updateBuffer));
+
+    // Save the latest shared code to MongoDB.
+    await Room.findOneAndUpdate(
+      { roomId },
+      { code: ydoc.getText("code").toString() }
+    );
+
+    console.log("Saved room code:",roomId,ydoc.getText("code").length,"characters");
+    
+  } catch (error) {
+    console.error("Yjs update error:", error);
+  }
+});
+
+
+  socket.on("y-sync-request", ({ roomId }) => {
+  try {
+    if (socket.data.roomId !== roomId) {
+      return;
+    }
+
+    const ydoc = yDocs.get(roomId);
+
+    if (!ydoc) {
+      return;
+    }
+
+    socket.emit("y-sync", Y.encodeStateAsUpdate(ydoc));
+  } catch (error) {
+    console.error("Yjs sync error:", error);
+  }
+});
   
     // =========================
   // Cursor / Selection Sync
@@ -203,22 +278,6 @@ io.on("connection", (socket) => {
 
     } catch (error) {
       console.error("Cursor sync error:", error);
-    }
-  });
-
-  socket.on("code-change", async (data) => {
-    try {
-      await Room.findOneAndUpdate(
-        { roomId: data.roomId },
-        { code: data.code }
-      );
-
-      socket
-        .to(data.roomId)
-        .emit("receive-code", data.code);
-
-    } catch (error) {
-      console.error("Code update error:", error);
     }
   });
 
