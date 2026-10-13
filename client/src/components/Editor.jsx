@@ -24,7 +24,7 @@ function CodeEditor({ code, setCode, roomId, socket }) {
   color,
   position,
   decorationId
-) => {
+ ) => {
   if (!position || !name || !color || !decorationId) return;
 
   const existing = remoteWidgetsRef.current.get(socketId);
@@ -98,26 +98,26 @@ function CodeEditor({ code, setCode, roomId, socket }) {
   };
 
   const applyRemoteCode = (incomingCode) => {
-  const editor = editorRef.current;
-  const model = editor?.getModel();
+    const editor = editorRef.current;
+    const model = editor?.getModel();
 
-  if (!editor || !model || incomingCode === model.getValue()) {
-    return;
-  }
+    if (!editor || !model || incomingCode === model.getValue()) {
+     return;
+    }
 
-  const position = editor.getPosition();
-  const selection = editor.getSelection();
+    const position = editor.getPosition();
+    const selection = editor.getSelection();
 
-  model.setValue(incomingCode);
+    model.setValue(incomingCode);
 
-  if (position) {
-    editor.setPosition(position);
-  }
+    if (position) {
+     editor.setPosition(position);
+    }
 
-  if (selection) {
-    editor.setSelection(selection);
-  }
-};
+    if (selection) {
+     editor.setSelection(selection);
+    }
+  };
 
   // Synchronize local code changes
   const handleEditorChange = (value) => {
@@ -126,113 +126,113 @@ function CodeEditor({ code, setCode, roomId, socket }) {
 
   // Monaco editor initialization
   
-const handleEditorMount = (editor) => {
-  editorRef.current = editor;
+  const handleEditorMount = (editor) => {
+    editorRef.current = editor;
 
-  const ydoc = new Y.Doc();
-  const ytext = ydoc.getText("code");
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText("code");
 
-  ydocRef.current = ydoc;
-  ytextRef.current = ytext;
+    ydocRef.current = ydoc;
+    ytextRef.current = ytext;
 
-  let binding = null;
-  let isSynced = false;
+    let binding = null;
+    let isSynced = false;
 
-  const createBinding = () => {
-    if (binding || !editor.getModel()) return;
+    const createBinding = () => {
+      if (binding || !editor.getModel()) return;
 
-    binding = new MonacoBinding(
-      ytext,
-      editor.getModel(),
-      new Set([editor]),
-      null
-    );
+      binding = new MonacoBinding(
+        ytext,
+        editor.getModel(),
+        new Set([editor]),
+        null
+      );
 
-    setCode(ytext.toString());
-  };
-
-  const handleYSync = (update) => {
-    Y.applyUpdate(
-      ydoc,
-      new Uint8Array(update),
-      "server-sync"
-    );
-
-    isSynced = true;
-    createBinding();
-    setCode(ytext.toString());
-  };
-
-  const handleYUpdate = (update) => {
-    Y.applyUpdate(
-      ydoc,
-      new Uint8Array(update),
-      "remote"
-    );
-
-    if (isSynced) {
       setCode(ytext.toString());
-    }
+    };
+
+    const handleYSync = (update) => {
+     Y.applyUpdate(
+       ydoc,
+       new Uint8Array(update),
+       "server-sync"
+     );
+
+     isSynced = true;
+     createBinding();
+     setCode(ytext.toString());
+    };
+
+    const handleYUpdate = (update) => {
+      Y.applyUpdate(
+       ydoc,
+       new Uint8Array(update),
+       "remote"
+      );
+
+      if (isSynced) {
+       setCode(ytext.toString());
+      }
+    };
+
+    const handleDocumentUpdate = (update, origin) => {
+     setCode(ytext.toString());
+
+     if (origin === "remote" || origin === "server-sync") {
+       return;
+      }
+
+     socket.emit("y-update", {
+       roomId,
+       update: Array.from(update),
+      });
+    };
+
+    const sendCursorPosition = () => {
+     const position = editor.getPosition();
+     const selection = editor.getSelection();
+
+     if (!position) return;
+
+     socket.emit("cursor-move", {
+       roomId,
+       position,
+       selection,
+     });
+    };
+
+    const cursorDisposable =
+     editor.onDidChangeCursorPosition(sendCursorPosition);
+
+    const selectionDisposable =
+     editor.onDidChangeCursorSelection(sendCursorPosition);
+
+    ydoc.on("update", handleDocumentUpdate);
+
+    socket.on("y-sync", handleYSync);
+    socket.on("y-update", handleYUpdate);
+
+    // Request the current shared document after listeners are ready.
+    socket.emit("y-sync-request", { roomId });
+
+    editorRef.current.cursorDisposables = [
+     cursorDisposable,
+     selectionDisposable,
+    ];
+
+    editorRef.current.yjsCleanup = () => {
+     socket.off("y-sync", handleYSync);
+     socket.off("y-update", handleYUpdate);
+
+     ydoc.off("update", handleDocumentUpdate);
+
+     binding?.destroy();
+     ydoc.destroy();
+
+     ydocRef.current = null;
+     ytextRef.current = null;
+    };
   };
-
-  const handleDocumentUpdate = (update, origin) => {
-    setCode(ytext.toString());
-
-    if (origin === "remote" || origin === "server-sync") {
-      return;
-    }
-
-    socket.emit("y-update", {
-      roomId,
-      update: Array.from(update),
-    });
-  };
-
-  const sendCursorPosition = () => {
-    const position = editor.getPosition();
-    const selection = editor.getSelection();
-
-    if (!position) return;
-
-    socket.emit("cursor-move", {
-      roomId,
-      position,
-      selection,
-    });
-  };
-
-  const cursorDisposable =
-    editor.onDidChangeCursorPosition(sendCursorPosition);
-
-  const selectionDisposable =
-    editor.onDidChangeCursorSelection(sendCursorPosition);
-
-  ydoc.on("update", handleDocumentUpdate);
-
-  socket.on("y-sync", handleYSync);
-  socket.on("y-update", handleYUpdate);
-
-  // Request the current shared document after listeners are ready.
-  socket.emit("y-sync-request", { roomId });
-
-  editorRef.current.cursorDisposables = [
-    cursorDisposable,
-    selectionDisposable,
-  ];
-
-  editorRef.current.yjsCleanup = () => {
-    socket.off("y-sync", handleYSync);
-    socket.off("y-update", handleYUpdate);
-
-    ydoc.off("update", handleDocumentUpdate);
-
-    binding?.destroy();
-    ydoc.destroy();
-
-    ydocRef.current = null;
-    ytextRef.current = null;
-  };
-};
 
 
   // Run C++ code
@@ -241,7 +241,7 @@ const handleEditorMount = (editor) => {
     setOutput("Running...");
 
     try {
-      const response = await fetch("http://localhost:5000/api/run", {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/run`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -338,23 +338,23 @@ const handleEditorMount = (editor) => {
       decorationsRef.current.get(socketId) || [];
 
     const newDecorations = editor.deltaDecorations(
-  oldDecorations,
-  decorations
-);
+     oldDecorations,
+     decorations
+    );
 
-decorationsRef.current.set(socketId, newDecorations);
+    decorationsRef.current.set(socketId, newDecorations);
 
-// The first decoration is the remote cursor.
-const cursorDecorationId = newDecorations[0];
+    // The first decoration is the remote cursor.
+    const cursorDecorationId = newDecorations[0];
 
-createCursorLabel(
-  editor,
-  socketId,
-  name,
-  color,
-  position,
-  cursorDecorationId
-);
+    createCursorLabel(
+     editor,
+     socketId,
+     name,
+     color,
+     position,
+     cursorDecorationId
+    );
   };
 
   // Receive live cursor movements and handle departures
@@ -382,18 +382,18 @@ createCursorLabel(
 
   // Receive cursor information for users already in the room
   useEffect(() => {
-  const handleExistingCursors = (cursors) => {
-    cursors.forEach((cursor) => {
-      renderRemoteCursor(cursor);
-    });
-  };
+    const handleExistingCursors = (cursors) => {
+     cursors.forEach((cursor) => {
+       renderRemoteCursor(cursor);
+     });
+    };
 
-  socket.on("existing-cursors", handleExistingCursors);
+   socket.on("existing-cursors", handleExistingCursors);
 
-  return () => {
-    socket.off("existing-cursors", handleExistingCursors);
-  };
-}, [socket]);
+   return () => {
+     socket.off("existing-cursors", handleExistingCursors);
+   };
+  }, [socket]);
 
   // Dispose Monaco listeners and remove remote widgets on unmount
   useEffect(() => {

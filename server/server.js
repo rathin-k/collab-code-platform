@@ -6,7 +6,6 @@ const codeRoutes = require("./routes/codeRoutes");
 require("dotenv").config();
 
 const connectDB = require("./config/db");
-connectDB();
 
 const express = require("express");
 const http = require("http");
@@ -18,7 +17,19 @@ const User = require("./models/User");
 const app = express();
 
 app.use(express.json());
-app.use(cors());
+
+
+const allowedOrigins = (
+  process.env.CLIENT_URL || "http://localhost:5173"
+)
+  .split(",")
+  .map((origin) => origin.trim());
+
+app.use(cors({
+  origin: allowedOrigins,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+}));
+
 
 const server = http.createServer(app);
 
@@ -29,10 +40,11 @@ const yDocs = new Map();
 
 const io = new Server(server, {
   cors: {
-    origin: "http://localhost:5173",
+    origin: allowedOrigins,
     methods: ["GET", "POST"],
   },
 });
+
 
 
 // Socket authentication middleware
@@ -388,7 +400,19 @@ socket.on("y-update", async ({ roomId, update }) => {
   });
 });
 
-// Start server
-server.listen(5000, () => {
-  console.log("Server running on port 5000");
-});
+const startServer = async () => {
+  try {
+    await connectDB();
+
+    const PORT = process.env.PORT || 5000;
+
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Server startup failed:", error.message);
+    process.exit(1);
+  }
+};
+
+startServer();
