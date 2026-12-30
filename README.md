@@ -398,6 +398,15 @@ Tested scenarios include:
 - ✅ Compilation errors
 - ✅ Execution timeout
 
+### Automated Tests & CI
+
+Integration tests live in `server/tests/api.test.js` using Jest and Supertest, covering `/api/run` validation, C++ compilation/execution with `stdin`, and compiler error handling.
+
+```bash
+cd server
+npm test
+```
+
 ---
 
 ## 🚀 Future Enhancements
